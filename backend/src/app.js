@@ -25,7 +25,12 @@ const __dirname = path.dirname(__filename);
 // Flutter va Web versiyalaringiz turli domenlarda bo'lsa, origin qismini aniq ko'rsatish tavsiya etiladi
 app.use(
   cors({
-    origin: ["https://jamshiddin.uz", "http://localhost:3000", "http://localhost:5173"], 
+    origin: [
+      "https://gujum.jamshiddin.uz",
+      "https://jamshiddin.uz",
+      "http://localhost:3000",
+      "http://localhost:5173",
+    ],
     credentials: true,
   }),
 );
