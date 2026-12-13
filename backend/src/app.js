@@ -82,9 +82,13 @@ app.use("/api", accountRoutes);
 app.use("/api/admin", adminRoutes);
 
 // 5. Salomatlik tekshiruvi (Health Check)
-app.get("/health", (req, res) => {
+// nginx faqat /api/... ni backend'ga yo'naltiradi, shuning uchun tashqaridan
+// tekshirish /api/health orqali bo'ladi. /health — server ichidan va CI uchun.
+const healthHandler = (req, res) => {
   res.status(200).json({ status: "ok", message: "Server is running" });
-});
+};
+app.get("/health", healthHandler);
+app.get("/api/health", healthHandler);
 
 // 6. Xatoliklarni ushlash (Error Handling Middleware)
 app.use((err, req, res, next) => {
