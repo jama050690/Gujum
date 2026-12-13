@@ -1,27 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { playRingtone, playCallEnd } from "@/utils/sounds";
- 
-const TURN_HOST = import.meta.env.VITE_TURN_HOST || "jamshiddin.uz";
-const TURN_USERNAME = import.meta.env.VITE_TURN_USERNAME || "bootchat";
-const TURN_CREDENTIAL = import.meta.env.VITE_TURN_CREDENTIAL || "Bootchat2024!";
- 
-const ICE_SERVERS = {
-  sdpSemantics: "unified-plan",
-  iceTransportPolicy: "all",
-  iceCandidatePoolSize: 10,
-  iceServers: [
-    {
-      urls: [
-        `turn:${TURN_HOST}:3478?transport=udp`,
-        `turn:${TURN_HOST}:3478?transport=tcp`,
-        `turns:${TURN_HOST}:5349`,
-      ],
-      username: TURN_USERNAME,
-      credential: TURN_CREDENTIAL,
-    }
-  ],
-};
- 
+import { clearIceConfig, getIceConfig, loadIceConfig } from "@/utils/iceServers";
+
 export function useWebRTC(socket, currentUser) {
   const [callState, setCallState] = useState(null);
   const [remoteUser, setRemoteUser] = useState(null);
@@ -125,7 +105,9 @@ export function useWebRTC(socket, currentUser) {
       pcRef.current = null;
     }
 
-    const pc = new RTCPeerConnection(ICE_SERVERS);
+    // startCall/acceptCall oldindan loadIceConfig() ni kutadi — bu yerda
+    // keshdagi (yoki STUN zaxira) konfiguratsiya sinxron olinadi.
+    const pc = new RTCPeerConnection(getIceConfig());
 
     const markCallConnected = () => {
       if (
@@ -409,7 +391,15 @@ export function useWebRTC(socket, currentUser) {
       socket.off("CALL_RENEGOTIATE_ANSWER", handleRenegotiateAnswer);
     };
   }, [socket, cleanup, stopRingtone]);
- 
+
+  // Login bo'lishi bilan TURN ma'lumotlarini oldindan olib qo'yamiz —
+  // qo'ng'iroq bosilganda tarmoqni kutish bo'lmaydi.
+  // Logout'da kesh tozalanadi — keyingi foydalanuvchi eski parolni olmasin.
+  useEffect(() => {
+    if (currentUser) loadIceConfig();
+    else clearIceConfig();
+  }, [currentUser]);
+
   const startCall = useCallback(async (targetUser, video = false) => {
     if (callStateRef.current) return;
     cleanup();
@@ -430,7 +420,8 @@ export function useWebRTC(socket, currentUser) {
  
       stopRingtone();
       ringtoneRef.current = playRingtone();
- 
+
+      await loadIceConfig(); // odatda keshdan, darhol qaytadi
       const pc = createPeerConnection(targetUser.username);
       stream.getTracks().forEach(track => pc.addTrack(track, stream));
  
@@ -469,7 +460,8 @@ export function useWebRTC(socket, currentUser) {
       setIsVideo(incomingCall.isVideo);
       setRemoteUser(incomingCall.caller);
       setCallState("connecting");
- 
+
+      await loadIceConfig(); // odatda keshdan, darhol qaytadi
       const pc = createPeerConnection(incomingCall.caller.username);
 
       // ✅ Track'larni avval qo'sh, keyin setRemoteDescription

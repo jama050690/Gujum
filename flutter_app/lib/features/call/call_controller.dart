@@ -14,6 +14,7 @@ import '../auth/auth_controller.dart';
 import '../settings/settings_controller.dart';
 import '../social/social_repository.dart';
 import 'call_kit_service.dart';
+import 'ice_config_service.dart';
 
 enum CallSessionState { calling, ringing, connecting, connected }
 
@@ -70,11 +71,15 @@ class CallController extends ChangeNotifier with WidgetsBindingObserver {
     required SocketService socketService,
     required AuthController authController,
     required SettingsController settingsController,
+    required IceConfigService iceConfigService,
     SocialRepository? socialRepository,
   })  : _socketService = socketService,
         _authController = authController,
         _settingsController = settingsController,
+        _iceConfig = iceConfigService,
         _socialRepository = socialRepository {
+    _authController.addListener(_syncIceConfigWithAuth);
+    _syncIceConfigWithAuth();
     _subscription = _socketService.packets.listen(_handlePacket);
     _callKitSub = CallKitService.instance.events.listen(_handleCallKitEvent);
     // Qo'ng'iroq davomida quloqchin ulansa/uzilsa native tomon xabar beradi.
@@ -165,33 +170,19 @@ class CallController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  final Map<String, dynamic> _rtcConfiguration = {
-    'sdpSemantics': 'unified-plan',
-    'iceTransportPolicy': 'all',
-    'iceServers': [
-      // STUN first. Without it the only candidates we can ever gather are host
-      // (same-LAN only) and relay — so any TURN hiccup left ICE with no path at
-      // all and the call sat in "connecting" until the 30s timeout. STUN lets
-      // two peers connect directly whenever NAT allows, and keeps TURN as the
-      // fallback relay it is meant to be rather than a single point of failure.
-      {
-        'urls': [
-          'stun:stun.l.google.com:19302',
-          'stun:stun1.l.google.com:19302',
-        ],
-      },
-      {
-        'urls': [
-          'turn:gujum.jamshiddin.uz:3478?transport=udp',
-          'turn:gujum.jamshiddin.uz:3478?transport=tcp',
-          'turns:gujum.jamshiddin.uz:5349',
-        ],
-        'username': 'bootchat',
-        'credential': 'Bootchat2024!',
-      },
-    ],
-    'iceCandidatePoolSize': 10,
-  };
+  /// ICE (STUN + TURN) konfiguratsiyasi backend'dan olinadi — TURN paroli
+  /// ilova kodida turmaydi. Batafsil: [IceConfigService].
+  final IceConfigService _iceConfig;
+
+  /// Login bo'lsa TURN ma'lumotlari oldindan olinadi (qo'ng'iroq bosilganda
+  /// kutish bo'lmasin), logout'da kesh tozalanadi.
+  void _syncIceConfigWithAuth() {
+    if (_authController.isAuthenticated) {
+      unawaited(_iceConfig.load());
+    } else {
+      _iceConfig.clear();
+    }
+  }
 
   final SocketService _socketService;
   final AuthController _authController;
@@ -1063,7 +1054,8 @@ class CallController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<RTCPeerConnection> _createPeerConnection() async {
-    final pc = await createPeerConnection(_rtcConfiguration);
+    // Odatda keshdan darhol qaytadi; backend javob bermasa STUN zaxirasi.
+    final pc = await createPeerConnection(await _iceConfig.load());
 
     pc.onIceCandidate = (candidate) {
       if (candidate.candidate == null || _targetUsername == null) return;
@@ -1616,6 +1608,7 @@ class CallController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _authController.removeListener(_syncIceConfigWithAuth);
     _subscription.cancel();
     _callKitSub.cancel();
     // Suhbatdoshga xabar beramiz. Ilgari bu yerda notifyRemote berilmasdi

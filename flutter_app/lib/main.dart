@@ -14,6 +14,7 @@ import 'features/auth/auth_controller.dart';
 import 'features/auth/google_auth_service.dart';
 import 'features/auth/auth_repository.dart';
 import 'features/call/call_controller.dart';
+import 'features/call/ice_config_service.dart';
 import 'features/call/call_kit_service.dart';
 import 'features/chat/chat_controller.dart';
 import 'features/chat/chat_repository.dart';
@@ -48,6 +49,7 @@ Future<void> main() async {
     socketService: socketService,
     authController: authController,
     settingsController: settingsController,
+    iceConfigService: IceConfigService(apiClient: apiClient),
     socialRepository: socialRepository,
   );
   CallKitService.instance.init();
